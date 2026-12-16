@@ -8,7 +8,6 @@ export type Reading = {
   hi: number;
   gas: number;
   bat: number;
-  teg?: number;
   sol?: number;
   mot?: number; // 1 = moving, 0 = still (from the vest accelerometer)
 };
@@ -56,7 +55,7 @@ export const ALERT_LABEL: Record<AlertType, string> = {
   FALL: 'Fall detected',
   HEAT: 'Heat stress',
   HR: 'Abnormal heart rate',
-  SPO2: 'Low SpO₂',
+  SPO2: 'Low blood oxygen',
   AIR: 'Poor air quality',
   SOS: 'SOS',
   CANCEL: 'Cancelled',

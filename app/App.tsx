@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  Animated, Image, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
+  Image, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import Constants from 'expo-constants';
 import { VestLink } from './src/ble';
 import { DemoLink } from './src/demo';
@@ -11,6 +12,9 @@ import {
 } from './src/cloud';
 import { notify, setupNotifications } from './src/notify';
 import { DEMO_PIN, onSession, signIn, signOut } from './src/auth';
+import {
+  airStatus, batteryStatus, CardStatus, feelsLikeStatus, heartStatus, Level, oxygenStatus, skinStatus,
+} from './src/status';
 import { currentFix, distanceM, lastFix, mapsLink, nearestZone, setLast, setOverride, startTracking } from './src/location';
 import {
   DEMO_ACK_MS, DEMO_NO_MOTION_MS, DEMO_RECOVERY_MS, DEMO_SITE, DEMO_ZONES, LIMITS, NO_MOTION_MS, RECOVERY_MS,
@@ -20,7 +24,6 @@ import {
   ADVICE, ALERT_LABEL, AlertType, Fix, Link, LinkStatus, LoggedAlert, Reading, RECOVERABLE, VestAlert, Worker, Zone,
 } from './src/types';
 
-type Level = 'ok' | 'warn' | 'bad';
 const noBle = Platform.OS === 'web' || Constants.executionEnvironment === 'storeClient';
 const C = { ok: '#0ca30c', warn: '#e09a00', bad: '#d03b3b', ink: '#0b0b0b', sub: '#52514e', bg: '#f4f3ef', card: '#fff' };
 
@@ -102,12 +105,12 @@ function Layer({ visible, children, onRequestClose }: { visible: boolean; childr
 }
 
 type Page = 'home' | 'alerts' | 'vest' | 'guide' | 'profile';
-const PAGES: { key: Page; label: string; icon: string }[] = [
-  { key: 'home', label: 'Home', icon: '⌂' },
-  { key: 'alerts', label: 'Alerts', icon: '⚠' },
-  { key: 'vest', label: 'My vest', icon: '◉' },
-  { key: 'guide', label: 'Safety guide', icon: '✚' },
-  { key: 'profile', label: 'Profile', icon: '☺' },
+const PAGES: { key: Page; label: string; icon: keyof typeof Ionicons.glyphMap; iconOn: keyof typeof Ionicons.glyphMap }[] = [
+  { key: 'home', label: 'Home', icon: 'home-outline', iconOn: 'home' },
+  { key: 'alerts', label: 'Alerts', icon: 'notifications-outline', iconOn: 'notifications' },
+  { key: 'vest', label: 'My vest', icon: 'shield-checkmark-outline', iconOn: 'shield-checkmark' },
+  { key: 'guide', label: 'Guide', icon: 'book-outline', iconOn: 'book' },
+  { key: 'profile', label: 'Profile', icon: 'person-circle-outline', iconOn: 'person-circle' },
 ];
 const initials = (n: string) => n.split(' ').map((p) => p[0]).slice(0, 2).join('').toUpperCase();
 const alertTitle = (a: { type: AlertType; zoneName?: string }) =>
@@ -116,7 +119,6 @@ const isOpenAlert = (a: LoggedAlert) => a.status === 'active' || a.status === 'a
 
 function Main({ worker, onSignOut }: { worker: Worker; onSignOut: () => void }) {
   const [page, setPage] = useState<Page>('home');
-  const [menu, setMenu] = useState(false);
   const [confirmOut, setConfirmOut] = useState(false);
   const [reconnect, setReconnect] = useState(0);
   const [locStatus, setLocStatus] = useState<'pending' | 'on' | 'denied' | 'off'>('pending');
@@ -364,12 +366,12 @@ function Main({ worker, onSignOut }: { worker: Worker; onSignOut: () => void }) 
   }, [mode, locStatus]);
 
   const r = reading;
-  const hrLvl: Level = !r ? 'ok' : r.hr < LIMITS.hrLow || r.hr > LIMITS.hrHigh ? 'bad' : 'ok';
-  const spLvl: Level = !r ? 'ok' : r.spo2 < LIMITS.spo2Low ? 'bad' : 'ok';
-  const skLvl: Level = !r ? 'ok' : r.skin >= LIMITS.skinHigh ? 'warn' : 'ok';
-  const hiLvl: Level = !r ? 'ok' : r.hi >= LIMITS.heatIndexDanger ? 'bad' : r.hi >= LIMITS.heatIndexCaution ? 'warn' : 'ok';
-  const btLvl: Level = !r ? 'ok' : r.bat < LIMITS.batteryLow ? 'warn' : 'ok';
-  const gasLvl: Level = !r ? 'ok' : r.gas / 1000 < LIMITS.gasLowK ? 'bad' : 'ok';
+  const hrSt = r && heartStatus(r.hr);
+  const spSt = r && oxygenStatus(r.spo2);
+  const skSt = r && skinStatus(r.skin);
+  const hiSt = r && feelsLikeStatus(r.hi);
+  const btSt = r && batteryStatus(r.bat);
+  const air = r && airStatus(r.gas / 1000);
 
   const statusText =
     status === 'connected' ? `Connected · ${deviceName ?? ''}` :
@@ -393,10 +395,7 @@ function Main({ worker, onSignOut }: { worker: Worker; onSignOut: () => void }) 
     locStatus === 'pending' ? '📍 Finding your location…' : '📍 Location off — allow it in Settings';
   const near = fix && zones.length ? nearestZone(fix, zones) : null;
   const connected = status === 'connected';
-  const go = (p: Page) => {
-    setPage(p);
-    setMenu(false);
-  };
+  const go = (p: Page) => setPage(p);
 
   const alertList = (items: LoggedAlert[]) =>
     items.map((a) => (
@@ -414,14 +413,6 @@ function Main({ worker, onSignOut }: { worker: Worker; onSignOut: () => void }) 
     <View style={s.screen}>
       <StatusBar style="dark" />
       <View style={s.header}>
-        <Pressable onPress={() => setMenu(true)} style={s.menuBtn} accessibilityLabel="Open menu" hitSlop={8}>
-          <View style={s.bar} />
-          <View style={s.bar} />
-          <View style={s.bar} />
-          {openCount > 0 && (
-            <View style={s.badge}><Text style={s.badgeText}>{openCount}</Text></View>
-          )}
-        </Pressable>
         <Image source={require('./assets/logo-mark.png')} style={s.headerMark} resizeMode="contain" />
         <Text style={s.headerWord}>VITAGUARD</Text>
         <View style={{ flex: 1 }} />
@@ -431,7 +422,7 @@ function Main({ worker, onSignOut }: { worker: Worker; onSignOut: () => void }) 
         </Pressable>
       </View>
 
-      <ScrollView contentContainerStyle={s.body}>
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={s.body}>
         {page === 'home' && (
           <>
             <Text style={s.pageTitle}>Hi, {worker.name.split(' ')[0]}</Text>
@@ -444,15 +435,16 @@ function Main({ worker, onSignOut }: { worker: Worker; onSignOut: () => void }) 
                 <Text style={s.openBannerText}>⚠ {openCount} open alert{openCount > 1 ? 's' : ''} — tap to view</Text>
               </Pressable>
             )}
+            <Text style={[s.sub, { marginTop: 14 }]}>Tap a card to see what it means.</Text>
             <View style={s.grid}>
-              <Card label="Heart rate" value={r?.hr} unit="bpm" level={hrLvl} />
-              <Card label="SpO₂" value={r?.spo2} unit="%" level={spLvl} />
-              <Card label="Skin temp" value={r?.skin} unit="°C" level={skLvl} />
-              <Card label="Heat index" value={r?.hi} unit="°C" level={hiLvl} />
-              <Card label="Air temp" value={r?.air} unit="°C" />
+              <Card label="Heart rate" value={r?.hr} unit="bpm" status={hrSt} />
+              <Card label="Blood oxygen" value={r?.spo2} unit="%" status={spSt} />
+              <Card label="Feels like" value={r ? Math.round(r.hi) : undefined} unit="°C" status={hiSt} />
+              <Card label="Skin temperature" value={r?.skin} unit="°C" status={skSt} />
+              <Card label="Air quality" value={air?.word} status={air} detail={r ? `Sensor ${(r.gas / 1000).toFixed(0)} kΩ` : undefined} />
+              <Card label="Vest battery" value={r?.bat} unit="%" status={btSt} />
+              <Card label="Air temperature" value={r?.air} unit="°C" />
               <Card label="Humidity" value={r?.hum} unit="%" />
-              <Card label="Air quality (gas)" value={r ? +(r.gas / 1000).toFixed(1) : undefined} unit="kΩ" level={gasLvl} />
-              <Card label="Battery" value={r?.bat} unit="%" level={btLvl} />
             </View>
             <Pressable style={s.sos} onLongPress={() => raise('SOS', 'phone')} delayLongPress={1000}>
               <Text style={s.sosText}>SOS</Text>
@@ -530,12 +522,10 @@ function Main({ worker, onSignOut }: { worker: Worker; onSignOut: () => void }) 
             </View>
             <Text style={s.section}>Power</Text>
             <View style={s.grid}>
-              <Card label="Battery" value={r?.bat} unit="%" level={btLvl} />
-              <Card label="Harvested now" value={r ? +((r.teg ?? 0) + (r.sol ?? 0)).toFixed(2) : undefined} unit="mW" />
-              <Card label="TEG (body heat)" value={r?.teg} unit="mW" />
-              <Card label="Solar" value={r?.sol} unit="mW" />
+              <Card label="Vest battery" value={r?.bat} unit="%" status={btSt} />
+              <Card label="Solar power" value={r?.sol} unit="mW" />
             </View>
-            <Text style={s.sub}>Harvested energy recharges the vest's battery so it needs charging less often.</Text>
+            <Text style={s.sub}>The vest's solar panels recharge its battery so it needs charging less often.</Text>
           </>
         )}
 
@@ -580,15 +570,23 @@ function Main({ worker, onSignOut }: { worker: Worker; onSignOut: () => void }) 
         )}
       </ScrollView>
 
-      <Drawer
-        open={menu}
-        onClose={() => setMenu(false)}
-        worker={worker}
-        page={page}
-        onPick={go}
-        openCount={openCount}
-        onSignOut={() => { setMenu(false); setConfirmOut(true); }}
-      />
+      <View style={s.tabBar} accessibilityRole="tablist">
+        {PAGES.map((p) => {
+          const on = page === p.key;
+          return (
+            <Pressable key={p.key} style={s.tab} onPress={() => go(p.key)} accessibilityRole="tab" accessibilityState={{ selected: on }} accessibilityLabel={p.label}>
+              <View>
+                <Ionicons name={on ? p.iconOn : p.icon} size={24} color={on ? '#0B38A9' : '#6b6a66'} />
+                {p.key === 'alerts' && openCount > 0 && (
+                  <View style={s.tabBadge}><Text style={s.badgeText}>{openCount}</Text></View>
+                )}
+              </View>
+              <Text style={[s.tabLabel, on && s.tabLabelOn]}>{p.label}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      <View style={s.stripe} />
 
       <Layer visible={confirmOut} onRequestClose={() => setConfirmOut(false)}>
         <View style={s.modalBg}>
@@ -666,54 +664,6 @@ function Main({ worker, onSignOut }: { worker: Worker; onSignOut: () => void }) 
   );
 }
 
-function Drawer({ open, onClose, worker, page, onPick, openCount, onSignOut }: {
-  open: boolean; onClose: () => void; worker: Worker; page: Page; onPick: (p: Page) => void; openCount: number; onSignOut: () => void;
-}) {
-  const x = useRef(new Animated.Value(-320)).current;
-  const [shown, setShown] = useState(open);
-  useEffect(() => {
-    if (open) setShown(true);
-    Animated.timing(x, { toValue: open ? 0 : -320, duration: 220, useNativeDriver: Platform.OS !== 'web' }).start(() => {
-      if (!open) setShown(false);
-    });
-  }, [open]);
-
-  return (
-    <Layer visible={shown} onRequestClose={onClose}>
-      <View style={{ flex: 1, flexDirection: 'row' }}>
-        <Animated.View style={[s.drawer, { transform: [{ translateX: x }] }]}>
-          <View style={s.drawerHead}>
-            <Image source={require('./assets/logo-full.png')} style={s.drawerLogo} resizeMode="contain" />
-            <View style={s.drawerUser}>
-              <View style={s.avatar}><Text style={s.avatarText}>{initials(worker.name)}</Text></View>
-              <View>
-                <Text style={s.drawerName}>{worker.name}</Text>
-                <Text style={s.sub}>Worker {worker.id}</Text>
-              </View>
-            </View>
-          </View>
-          {PAGES.map((p) => (
-            <Pressable key={p.key} onPress={() => onPick(p.key)} style={[s.navItem, page === p.key && s.navOn]}>
-              <Text style={[s.navIcon, page === p.key && { color: '#0B38A9' }]}>{p.icon}</Text>
-              <Text style={[s.navLabel, page === p.key && { color: '#0B38A9' }]}>{p.label}</Text>
-              {p.key === 'alerts' && openCount > 0 && (
-                <View style={[s.badge, { position: 'relative', top: 0, right: 0, marginLeft: 'auto' }]}><Text style={s.badgeText}>{openCount}</Text></View>
-              )}
-            </Pressable>
-          ))}
-          <View style={{ flex: 1 }} />
-          <Pressable onPress={onSignOut} style={s.navItem}>
-            <Text style={[s.navIcon, { color: C.bad }]}>⎋</Text>
-            <Text style={[s.navLabel, { color: C.bad }]}>Sign out</Text>
-          </Pressable>
-          <Text style={[s.sub, { paddingHorizontal: 20, paddingBottom: 26, fontSize: 12 }]}>VitaGuard · {cloudEnabled ? 'Cloud on' : 'Demo mode'}</Text>
-        </Animated.View>
-        <Pressable style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.45)' }} onPress={onClose} accessibilityLabel="Close menu" />
-      </View>
-    </Layer>
-  );
-}
-
 function isSafe(type: AlertType, r: Reading) {
   if (type === 'HEAT') return r.hi < LIMITS.heatIndexCaution && r.skin < LIMITS.skinHigh && r.hr <= LIMITS.hrHigh;
   if (type === 'HR') return r.hr >= LIMITS.hrLow && r.hr <= LIMITS.hrHigh;
@@ -722,16 +672,38 @@ function isSafe(type: AlertType, r: Reading) {
   return false;
 }
 
-function Card({ label, value, unit, level = 'ok' }: { label: string; value?: number; unit: string; level?: Level }) {
-  return (
-    <View style={[s.card, level !== 'ok' && { borderColor: C[level], borderWidth: 2 }]}>
-      <Text style={s.cardLabel}>{label}</Text>
+const TONE: Record<Level, { bg: string; border: string; ink: string; icon: string }> = {
+  ok: { bg: '#eaf6eb', border: '#bfe3c3', ink: '#0a7a0a', icon: '✓' },
+  warn: { bg: '#fff5d6', border: '#f0d47c', ink: '#8a5c00', icon: '●' },
+  bad: { bg: '#fdeaea', border: '#f0b4b4', ink: '#b42323', icon: '▲' },
+};
+
+// A reading card: the value and its colour; tap it to show what the reading means
+function Card({ label, value, unit, status, detail }: {
+  label: string; value?: number | string; unit?: string; status?: CardStatus | null; detail?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const t = status ? TONE[status.level] : null;
+  const style = [s.card, t && { backgroundColor: t.bg, borderColor: t.border }, status?.level === 'bad' && { borderWidth: 2 }];
+  const body = (
+    <>
+      <View style={s.cardTop}>
+        <Text style={s.cardLabel}>{label}</Text>
+        {t && <View style={[s.cardDot, { backgroundColor: t.ink }]} />}
+      </View>
       <Text style={s.cardValue}>
         {value ?? '—'}
-        <Text style={s.cardUnit}> {unit}</Text>
+        {!!unit && <Text style={s.cardUnit}> {unit}</Text>}
       </Text>
-      {level !== 'ok' && <Text style={[s.cardFlag, { color: C[level] }]}>{level === 'bad' ? '▲ Alert' : '● Caution'}</Text>}
-    </View>
+      {open && t && status && <Text style={[s.cardFlag, { color: t.ink }]}>{t.icon} {status.note}</Text>}
+      {open && !!detail && <Text style={s.cardDetail}>{detail}</Text>}
+    </>
+  );
+  if (!status && !detail) return <View style={style}>{body}</View>;
+  return (
+    <Pressable style={style} onPress={() => setOpen((o) => !o)} accessibilityRole="button" accessibilityHint="Shows what this reading means">
+      {body}
+    </Pressable>
   );
 }
 
@@ -744,9 +716,15 @@ const s = StyleSheet.create({
   hint: { backgroundColor: '#F8FBD9', borderColor: '#dfe78f', borderWidth: 1, borderRadius: 10, padding: 12, marginTop: 18 },
   hintText: { color: '#4d5600', fontSize: 13 },
   hintLink: { color: '#0B38A9', fontWeight: '700', marginTop: 6, textDecorationLine: 'underline' },
-  header: { flexDirection: 'row', alignItems: 'center', paddingTop: 52, paddingBottom: 12, paddingHorizontal: 14, backgroundColor: '#fff', borderBottomWidth: 1, borderBottomColor: '#e6e4de', borderTopWidth: 4, borderTopColor: '#E4F23A' },
-  menuBtn: { width: 40, height: 40, borderRadius: 10, backgroundColor: '#f4f3ef', justifyContent: 'center', alignItems: 'center', gap: 4, marginRight: 10 },
-  bar: { width: 18, height: 2.5, borderRadius: 2, backgroundColor: C.ink },
+  header: { flexDirection: 'row', alignItems: 'center', paddingTop: 52, paddingBottom: 12, paddingHorizontal: 14, backgroundColor: '#fff', borderBottomWidth: 1, borderBottomColor: '#e6e4de', borderTopWidth: 7, borderTopColor: '#E4F23A' },
+  tabBar: { flexDirection: 'row', backgroundColor: '#fff', borderTopWidth: 1, borderTopColor: '#e6e4de', paddingTop: 8, paddingBottom: Platform.OS === 'ios' ? 22 : 10 },
+  tab: { flex: 1, alignItems: 'center', gap: 3 },
+  tabLabel: { fontSize: 11, fontWeight: '600', color: '#6b6a66' },
+  tabLabelOn: { color: '#0B38A9', fontWeight: '800' },
+  tabBadge: { position: 'absolute', top: -4, right: -10, minWidth: 18, height: 18, borderRadius: 9, backgroundColor: C.bad, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
+  stripe: { height: 7, backgroundColor: '#E4F23A' },
+  cardTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  cardDot: { width: 10, height: 10, borderRadius: 5 },
   badge: { position: 'absolute', top: -4, right: -4, minWidth: 18, height: 18, borderRadius: 9, backgroundColor: C.bad, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
   badgeText: { color: '#fff', fontSize: 11, fontWeight: '800' },
   headerMark: { width: 30, height: 26, marginRight: 6 },
@@ -771,17 +749,8 @@ const s = StyleSheet.create({
   infoVal: { fontWeight: '600', color: C.ink },
   confirm: { backgroundColor: '#fff', borderRadius: 18, padding: 22 },
   confirmTitle: { fontSize: 22, fontWeight: '800', color: C.ink, marginBottom: 6 },
-  drawer: { width: 290, backgroundColor: '#fff', height: '100%', paddingTop: 52, borderRightWidth: 1, borderRightColor: '#e6e4de' },
-  drawerHead: { paddingHorizontal: 20, paddingBottom: 16, borderBottomWidth: 1, borderBottomColor: '#e6e4de', marginBottom: 8 },
-  drawerLogo: { width: 120, height: 96, marginBottom: 12 },
-  drawerUser: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   avatar: { width: 40, height: 40, borderRadius: 20, backgroundColor: '#E4F23A', alignItems: 'center', justifyContent: 'center' },
   avatarText: { fontWeight: '900', color: C.ink },
-  drawerName: { fontWeight: '800', fontSize: 16, color: C.ink },
-  navItem: { flexDirection: 'row', alignItems: 'center', paddingVertical: 14, paddingHorizontal: 20, gap: 14 },
-  navOn: { backgroundColor: '#eef2fb', borderLeftWidth: 4, borderLeftColor: '#0B38A9', paddingLeft: 16 },
-  navIcon: { fontSize: 18, width: 22, textAlign: 'center', color: C.sub },
-  navLabel: { fontSize: 16, fontWeight: '600', color: C.ink },
   row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   title: { fontSize: 26, fontWeight: '800', color: C.ink },
   setupLogo: { width: 190, height: 155, alignSelf: 'center' },
@@ -802,9 +771,10 @@ const s = StyleSheet.create({
   grid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', marginTop: 14 },
   card: { width: '48.5%', backgroundColor: C.card, borderRadius: 12, padding: 12, marginBottom: 10, borderWidth: 1, borderColor: '#e6e4de' },
   cardLabel: { fontSize: 12, color: C.sub },
-  cardValue: { fontSize: 24, fontWeight: '700', color: C.ink, marginTop: 4 },
+  cardValue: { fontSize: 28, fontWeight: '800', color: C.ink, marginTop: 6 },
   cardUnit: { fontSize: 13, fontWeight: '500', color: C.sub },
-  cardFlag: { fontSize: 12, fontWeight: '700', marginTop: 2 },
+  cardFlag: { fontSize: 12, fontWeight: '700', marginTop: 4 },
+  cardDetail: { fontSize: 11, color: C.sub, marginTop: 2 },
   sos: { backgroundColor: C.bad, borderRadius: 16, paddingVertical: 18, alignItems: 'center', marginTop: 8 },
   sosText: { color: '#fff', fontSize: 28, fontWeight: '900', letterSpacing: 2 },
   sosSub: { color: '#fff', opacity: 0.85 },

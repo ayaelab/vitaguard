@@ -26,10 +26,30 @@ export const LIMITS = {
   heatIndexCaution: 41,
   heatIndexDanger: 54,
   batteryLow: 20,
+  gasLowK: 20, // kΩ — lower gas resistance means worse air
+  // Earlier "caution" (yellow) steps shown on the worker's cards
+  hrRaised: 105,
+  spo2Caution: 95,
+  skinDanger: 39,
+  batteryCritical: 10,
+  gasModerateK: 35,
 };
+
+// Readings must stay normal this long before "OK to return to work"
+export const RECOVERY_MS = 120_000;
+// A fall with no movement for this long is escalated
+export const NO_MOTION_MS = 30_000;
+// Shorter timings in Demo mode so the flow can be shown quickly
+export const DEMO_RECOVERY_MS = 12_000;
+export const DEMO_NO_MOTION_MS = 15_000;
+export const DEMO_ACK_MS = 6_000;
+
+// Location: how often the worker's position is saved, and how far past a zone's edge counts as "left"
 export const LOCATION_UPLOAD_MS = 15_000;
 export const ZONE_EXIT_MARGIN_M = 5;
-export const ZONE_MAX_ACCURACY_M = 60;
+export const ZONE_MAX_ACCURACY_M = 60; // ignore very rough GPS fixes when checking zones
+
+// Demo site (used without Firebase, or when the phone has no GPS): Kuwait City
 export const DEMO_SITE = { lat: 29.3759, lng: 47.9774 };
 export const DEMO_ZONES = [
   { id: 'demo-crane', name: 'Crane lift area', lat: 29.3763, lng: 47.9779, radius: 25 },

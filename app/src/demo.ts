@@ -6,6 +6,7 @@ export class DemoLink implements Link {
   private timer?: ReturnType<typeof setInterval>;
   private id = 0;
   private bat = 86;
+  private stress?: { type: AlertType; until: number };
 
   constructor(private on: LinkEvents) {}
 
@@ -20,13 +21,21 @@ export class DemoLink implements Link {
     this.on.status('idle');
   }
 
+  // Simulates the readings behind an alert: abnormal for a while, then back to normal
   fire(type: AlertType) {
+    this.stress = { type, until: Date.now() + (type === 'FALL' ? 45_000 : 18_000) };
     this.on.alert({ id: ++this.id, type, t: Date.now() });
+    this.tick();
+  }
+
+  // Worker pressed the vest's false-alarm button / is moving again
+  calm() {
+    this.stress = undefined;
   }
 
   private tick() {
     this.bat = Math.max(0, this.bat - 0.05);
-    const air = jitter(39, 1.5);
+    const air = jitter(35.5, 1);
     const hum = jitter(35, 4);
     const r: Reading = {
       t: Date.now(),
@@ -38,9 +47,14 @@ export class DemoLink implements Link {
       hi: jitter(air + 3, 1),
       gas: Math.round(jitter(52000, 3000)),
       bat: Math.round(this.bat),
-      teg: +jitter(0.1, 0.03).toFixed(2),
       sol: +jitter(2.4, 0.6).toFixed(2),
     };
+    const st = this.stress && Date.now() < this.stress.until ? this.stress.type : undefined;
+    r.mot = st === 'FALL' ? 0 : 1;
+    if (st === 'HEAT') Object.assign(r, { hi: jitter(56, 1), skin: jitter(38.6, 0.2), hr: Math.round(jitter(128, 3)) });
+    if (st === 'HR') r.hr = Math.round(jitter(138, 3));
+    if (st === 'SPO2') r.spo2 = Math.round(jitter(88, 1));
+    if (st === 'AIR') r.gas = Math.round(jitter(12000, 1500));
     this.on.reading(r);
   }
 }

@@ -2,3 +2,5 @@
 app/ios/
 app/android/
 web/.env
+.DS_Store
+.DS_Store
