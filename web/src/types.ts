@@ -7,7 +7,6 @@ export type Reading = {
   hi: number;
   gas: number;
   bat: number;
-  teg?: number;
   sol?: number;
 };
 
@@ -64,12 +63,18 @@ export const ALERT_LABEL: Record<AlertType, string> = {
   FALL: 'Fall detected',
   HEAT: 'Heat stress',
   HR: 'Abnormal heart rate',
-  SPO2: 'Low SpO₂',
+  SPO2: 'Low blood oxygen',
   AIR: 'Poor air quality',
   SOS: 'SOS',
   LOW_BAT: 'Low battery',
   ZONE: 'Entered danger zone',
 };
+
+export type ReportData = { alerts: AlertDoc[]; online: Record<string, number[]> }; // online = reading times per worker
+export type SavedSummary = { text: string; at: number; by: string };
+
+export type Fact = { label: string; value: string | number };
+export type Facts = Record<string, Fact>;
 
 export interface Source {
   demo: boolean;
@@ -82,4 +87,10 @@ export interface Source {
   zones(cb: (z: Zone[]) => void): () => void;
   addZone(z: Omit<Zone, 'id'>, by: string): Promise<void>;
   deleteZone(id: string): Promise<void>;
+  reportData(from: number, workerIds: string[]): Promise<ReportData>;
+  getSummary(key: string): Promise<SavedSummary | null>;
+  saveSummary(key: string, s: SavedSummary): Promise<void>;
+  aiSummary(prompt: string): Promise<string>;
+  aiChat(prompt: string, facts: Facts, question: string): Promise<string>;
+  aiAbout(prompt: string, question: string): Promise<string>;
 }

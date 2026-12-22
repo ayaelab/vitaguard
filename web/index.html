@@ -2,15 +2,31 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" href="./favicon.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>VitaGuard</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Inter+Tight:wght@600;700;800&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Inter+Tight:ital,wght@0,600;0,700;0,800;1,700;1,800&display=swap" rel="stylesheet" />
+    <style>
+      .boot { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 28px; background: #fafaf8; border-top: 5px solid #e4f23a; z-index: 100; }
+      .boot img { width: 180px; height: auto; animation: boot-in 0.6s ease both; }
+      .boot-bar { width: 180px; height: 4px; border-radius: 4px; background: #ecebe6; overflow: hidden; position: relative; }
+      .boot-bar i { position: absolute; top: 0; bottom: 0; width: 40%; border-radius: 4px; background: #0b38a9; animation: boot-slide 1.2s ease-in-out infinite; }
+      .boot p { margin: -12px 0 0; font: 500 14px Inter, system-ui, sans-serif; color: #87857f; }
+      @keyframes boot-slide { 0% { left: -40%; } 100% { left: 100%; } }
+      @keyframes boot-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+      @media (prefers-reduced-motion: reduce) { .boot-bar i { animation: none; left: 30%; } .boot img { animation: none; } }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <!-- Shown until the app has loaded; React replaces it -->
+      <div class="boot">
+        <img src="./boot-logo.png" alt="VitaGuard" width="180" />
+        <div class="boot-bar"><i></i></div>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

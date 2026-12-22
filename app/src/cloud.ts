@@ -10,7 +10,7 @@ import { AlertType, Fix, Reading, Worker, Zone } from './types';
 
 export const cloudEnabled = !!firebaseConfig.apiKey;
 
-const app = cloudEnabled ? initializeApp(firebaseConfig) : null;
+export const app = cloudEnabled ? initializeApp(firebaseConfig) : null;
 export const db = app ? getFirestore(app) : null;
 
 // On phones the login is saved in AsyncStorage so workers stay signed in after closing the app

@@ -9,12 +9,11 @@ type Metric = { k: keyof Reading; label: string; unit: string; limits?: number[]
 
 const METRICS: Metric[] = [
   { k: 'hr', label: 'Heart rate', unit: 'bpm', limits: [LIMITS.hrLow, LIMITS.hrHigh] },
-  { k: 'spo2', label: 'SpO₂', unit: '%', limits: [LIMITS.spo2Low] },
+  { k: 'spo2', label: 'Blood oxygen', unit: '%', limits: [LIMITS.spo2Low] },
   { k: 'skin', label: 'Skin temperature', unit: '°C', limits: [LIMITS.skinHigh] },
   { k: 'hi', label: 'Heat index', unit: '°C', limits: [LIMITS.heatIndexCaution] },
   { k: 'gas', label: 'Air quality (gas resistance)', unit: 'kΩ', scale: 1 / 1000 },
   { k: 'bat', label: 'Battery', unit: '%', limits: [LIMITS.batteryLow] },
-  { k: 'teg', label: 'TEG power harvested', unit: 'mW', dp: 2 },
   { k: 'sol', label: 'Solar power harvested', unit: 'mW', dp: 2 },
 ];
 
@@ -49,7 +48,7 @@ export default function WorkerDetail({ worker, status, lastSeen, history, onClos
         </div>
         {r && (
           <div className="sheet-now">
-            {[['Heart rate', r.hr, 'bpm'], ['SpO₂', r.spo2, '%'], ['Skin temp', r.skin, '°C'], ['Heat index', r.hi, '°C'], ['Battery', r.bat, '%']].map(([k, v, u]) => (
+            {[['Heart rate', r.hr, 'bpm'], ['Blood oxygen', r.spo2, '%'], ['Skin temp', r.skin, '°C'], ['Feels like', r.hi, '°C'], ['Battery', r.bat, '%']].map(([k, v, u]) => (
               <div key={k as string}><div className="muted small">{k}</div><div className="vv">{v}<span className="unit"> {u}</span></div></div>
             ))}
           </div>
@@ -61,7 +60,7 @@ export default function WorkerDetail({ worker, status, lastSeen, history, onClos
           </div>
         )}
         {!history.length ? (
-          <p className="muted">No history yet — the app uploads a point every minute.</p>
+          <p className="muted">No history yet. The app uploads a point every minute.</p>
         ) : (
           <div className="charts">
             {METRICS.map((mt) => (
@@ -81,7 +80,7 @@ function MetricChart({ m, data }: { m: Metric; data: HistoryPoint[] }) {
     <div className="chart">
       <div className="chart-head">
         <span>{m.label}</span>
-        <span className="chart-last">{last ?? '—'} <span className="unit">{m.unit}</span></span>
+        <span className="chart-last">{last ?? '--'} <span className="unit">{m.unit}</span></span>
       </div>
       <ResponsiveContainer width="100%" height={140}>
         <LineChart data={rows} margin={{ top: 6, right: 8, bottom: 0, left: -18 }}>

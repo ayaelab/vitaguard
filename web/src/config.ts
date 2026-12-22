@@ -10,7 +10,7 @@ export const firebaseConfig = {
 
 export const OFFLINE_AFTER_MS = 60_000;
 
-// Placeholder thresholds — keep in sync with the app and firmware
+// Placeholder thresholds: keep in sync with the app and firmware
 export const LIMITS = {
   hrLow: 50,
   hrHigh: 120,
@@ -19,4 +19,11 @@ export const LIMITS = {
   heatIndexCaution: 41,
   heatIndexDanger: 54,
   batteryLow: 20,
+  hrRaised: 105,
+  spo2Caution: 95,
+  batteryCritical: 10,
 };
+
+// AI summaries (Firebase AI Logic, Gemini Developer API). Check the model list in the
+// Firebase console (AI Logic) and change it here or with VITE_AI_MODEL in .env.
+export const AI_MODEL = import.meta.env.VITE_AI_MODEL ?? 'gemini-3.5-flash';

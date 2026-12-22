@@ -47,7 +47,23 @@ export default function RealMap({ rows, zones, alerts, now, onSelect, drawing, o
   // Create the map once
   useEffect(() => {
     if (!el.current || map.current) return;
-    const m = L.map(el.current, { zoomControl: true, attributionControl: true }).setView(DEFAULT_CENTER, 17);
+    // On phones one finger scrolls the page; two fingers move and zoom the map
+    const touch = matchMedia('(pointer: coarse)').matches;
+    const m = L.map(el.current, { zoomControl: true, attributionControl: true, dragging: !touch, scrollWheelZoom: false }).setView(DEFAULT_CENTER, 17);
+    // The mouse wheel scrolls the page; it only zooms the map after a click on the map (or with Ctrl / pinch)
+    const wheelOn = () => { m.scrollWheelZoom.enable(); el.current?.classList.add('lm-zoom-on'); };
+    const wheelOff = () => { m.scrollWheelZoom.disable(); el.current?.classList.remove('lm-zoom-on'); };
+    m.on('click', wheelOn);
+    m.on('mouseout', wheelOff);
+    if (touch) {
+      let t: ReturnType<typeof setTimeout>;
+      el.current.addEventListener('touchstart', (e) => {
+        if (e.touches.length !== 1 || drawingRef.current) return;
+        el.current?.classList.add('lm-hint-on');
+        clearTimeout(t);
+        t = setTimeout(() => el.current?.classList.remove('lm-hint-on'), 1400);
+      }, { passive: true });
+    }
     const sat = L.tileLayer(SATELLITE, { maxZoom: 20, maxNativeZoom: 19, attribution: 'Imagery © Esri, Maxar, Earthstar Geographics' });
     const street = L.tileLayer(STREETS, { maxZoom: 20, maxNativeZoom: 19, attribution: '© OpenStreetMap contributors' });
     sat.addTo(m);
@@ -168,7 +184,7 @@ export default function RealMap({ rows, zones, alerts, now, onSelect, drawing, o
 
   return (
     <div className="map-wrap lm-wrap">
-      <div ref={el} className="lm-map" />
+      <div ref={el} className="lm-map" data-hint="Use two fingers to move the map" />
       <button type="button" className="lm-fit" onClick={fitAll} title="Zoom to show all workers and zones">Fit all</button>
       {drawing && (
         <div className="lm-panel">

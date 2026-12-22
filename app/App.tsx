@@ -6,6 +6,7 @@ import { StatusBar } from 'expo-status-bar';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import Constants from 'expo-constants';
 import { VestLink } from './src/ble';
+import AskScreen from './src/AskScreen';
 import { DemoLink } from './src/demo';
 import {
   cancelAlert, cancelVestAlert, cloudEnabled, patchAlert, uploadAlert, uploadLocation, uploadReading, watchAlert, watchZones,
@@ -21,7 +22,7 @@ import {
   ZONE_EXIT_MARGIN_M, ZONE_MAX_ACCURACY_M,
 } from './src/config';
 import {
-  ADVICE, ALERT_LABEL, AlertType, Fix, Link, LinkStatus, LoggedAlert, Reading, RECOVERABLE, VestAlert, Worker, Zone,
+  ADVICE, ALERT_LABEL, AlertType, Fix, Link, LinkStatus, LoggedAlert, Reading, RECOVERABLE, VestAlert, VestCommand, Worker, Zone,
 } from './src/types';
 
 const noBle = Platform.OS === 'web' || Constants.executionEnvironment === 'storeClient';
@@ -86,7 +87,7 @@ function Login() {
       {!cloudEnabled && (
         <View style={s.hint}>
           <Text style={s.hintText}>
-            <Text style={{ fontWeight: '800' }}>Demo mode</Text> — sign in as W01 to W05 with PIN {DEMO_PIN}.
+            <Text style={{ fontWeight: '800' }}>Demo mode</Text>: sign in as W01 to W05 with PIN {DEMO_PIN}.
           </Text>
           <Pressable onPress={() => { setId('W03'); setPin(DEMO_PIN); }}>
             <Text style={s.hintLink}>Fill in demo login</Text>
@@ -135,8 +136,10 @@ function Main({ worker, onSignOut }: { worker: Worker; onSignOut: () => void }) 
   const [updatedAt, setUpdatedAt] = useState<number>();
   const [log, setLog] = useState<LoggedAlert[]>([]);
   const [popupId, setPopupId] = useState<string | null>(null);
+  const [askOpen, setAskOpen] = useState(false);
   const link = useRef<Link | null>(null);
   const vestDocs = useRef(new Map<number, string>());
+  const phoneRef = useRef(0);
   const latest = useRef<Reading | undefined>(undefined);
   const logRef = useRef<LoggedAlert[]>([]);
   const modeRef = useRef(mode);
@@ -152,7 +155,16 @@ function Main({ worker, onSignOut }: { worker: Worker; onSignOut: () => void }) 
   const update = (docId: string, patch: Partial<LoggedAlert>) =>
     setLog((l) => l.map((a) => (a.docId === docId ? { ...a, ...patch } : a)));
 
+  const vestRefOf = (docId: string) => [...vestDocs.current].find(([, d]) => d === docId)?.[0];
+  const vestCmd = (cmd: VestCommand) => link.current?.send?.(cmd);
+  // keep = only silence the buzzer; the alert stays open and the vest's cancel button still works
+  const silenceVest = (docId: string, keep = false) => {
+    const ref = vestRefOf(docId);
+    if (ref !== undefined) vestCmd({ cmd: 'STOP', ref, ...(keep ? { keep: true } : {}) });
+  };
+
   const stopWatching = (docId: string) => {
+    silenceVest(docId); // alert is over: stop the vest buzzer too
     watches.current.get(docId)?.();
     watches.current.delete(docId);
     calmSince.current.delete(docId);
@@ -185,6 +197,12 @@ function Main({ worker, onSignOut }: { worker: Worker; onSignOut: () => void }) 
         update(docId, { location: g });
       });
     if (vestId !== undefined) vestDocs.current.set(vestId, docId);
+    else if (type === 'SOS') {
+      // SOS from the app: sound the vest buzzer too. App refs start at 10000 so they never clash with vest ids.
+      const ref = 10_000 + (phoneRef.current++ % 50_000);
+      vestDocs.current.set(ref, docId);
+      vestCmd({ cmd: 'BUZZ', type: 'SOS', ref });
+    }
     if (latest.current) uploadReading(worker, latest.current, true);
     const entry: LoggedAlert = { docId, type, at: Date.now(), source, status: 'active', zoneName: extra.zoneName, location };
     logRef.current = [entry, ...logRef.current];
@@ -295,7 +313,7 @@ function Main({ worker, onSignOut }: { worker: Worker; onSignOut: () => void }) 
             update(a.docId, { escalated: true });
             patchAlert(a.docId, { escalated: true, escalation: reason, escalatedAt: now });
             setPopupId(a.docId);
-            notify(`${reason} — escalated`, 'Your supervisor has been told this is urgent.');
+            notify(`${reason}: escalated`, 'Your supervisor has been told this is urgent.');
           }
         }
       }
@@ -366,8 +384,9 @@ function Main({ worker, onSignOut }: { worker: Worker; onSignOut: () => void }) 
   }, [mode, locStatus]);
 
   const r = reading;
-  const hrSt = r && heartStatus(r.hr);
-  const spSt = r && oxygenStatus(r.spo2);
+  // 0 from the vest means "no reading yet" (band not on the skin, SpO2 not measured), not a real value
+  const hrSt = r && r.hr > 0 ? heartStatus(r.hr) : undefined;
+  const spSt = r && r.spo2 > 0 ? oxygenStatus(r.spo2) : undefined;
   const skSt = r && skinStatus(r.skin);
   const hiSt = r && feelsLikeStatus(r.hi);
   const btSt = r && batteryStatus(r.bat);
@@ -377,7 +396,7 @@ function Main({ worker, onSignOut }: { worker: Worker; onSignOut: () => void }) 
     status === 'connected' ? `Connected · ${deviceName ?? ''}` :
     status === 'scanning' ? 'Searching for vest…' :
     status === 'connecting' ? 'Connecting…' :
-    status === 'disconnected' ? 'Vest disconnected — reconnecting' : 'Not connected';
+    status === 'disconnected' ? 'Vest disconnected, reconnecting' : 'Not connected';
 
   const logNote = (a: LoggedAlert) =>
     a.status === 'cancelled' ? ' · false alarm' :
@@ -392,7 +411,7 @@ function Main({ worker, onSignOut }: { worker: Worker; onSignOut: () => void }) 
   const locLabel =
     locStatus === 'on' ? `📍 Location shared${fix ? ` · ±${fix.acc} m` : ''}` :
     simulated ? '📍 Simulated location (demo)' :
-    locStatus === 'pending' ? '📍 Finding your location…' : '📍 Location off — allow it in Settings';
+    locStatus === 'pending' ? '📍 Finding your location…' : '📍 Location off. Allow it in Settings';
   const near = fix && zones.length ? nearestZone(fix, zones) : null;
   const connected = status === 'connected';
   const go = (p: Page) => setPage(p);
@@ -432,13 +451,13 @@ function Main({ worker, onSignOut }: { worker: Worker; onSignOut: () => void }) 
             </Pressable>
             {openCount > 0 && (
               <Pressable style={s.openBanner} onPress={() => go('alerts')}>
-                <Text style={s.openBannerText}>⚠ {openCount} open alert{openCount > 1 ? 's' : ''} — tap to view</Text>
+                <Text style={s.openBannerText}>⚠ {openCount} open alert{openCount > 1 ? 's' : ''}. Tap to view</Text>
               </Pressable>
             )}
             <Text style={[s.sub, { marginTop: 14 }]}>Tap a card to see what it means.</Text>
             <View style={s.grid}>
-              <Card label="Heart rate" value={r?.hr} unit="bpm" status={hrSt} />
-              <Card label="Blood oxygen" value={r?.spo2} unit="%" status={spSt} />
+              <Card label="Heart rate" value={r?.hr || undefined} unit="bpm" status={hrSt} />
+              <Card label="Blood oxygen" value={r?.spo2 || undefined} unit="%" status={spSt} />
               <Card label="Feels like" value={r ? Math.round(r.hi) : undefined} unit="°C" status={hiSt} />
               <Card label="Skin temperature" value={r?.skin} unit="°C" status={skSt} />
               <Card label="Air quality" value={air?.word} status={air} detail={r ? `Sensor ${(r.gas / 1000).toFixed(0)} kΩ` : undefined} />
@@ -449,6 +468,14 @@ function Main({ worker, onSignOut }: { worker: Worker; onSignOut: () => void }) 
             <Pressable style={s.sos} onLongPress={() => raise('SOS', 'phone')} delayLongPress={1000}>
               <Text style={s.sosText}>SOS</Text>
               <Text style={s.sosSub}>Hold for 1 second</Text>
+            </Pressable>
+            <Pressable style={s.askBtn} onPress={() => setAskOpen(true)} accessibilityRole="button">
+              <View style={s.askIcon}><Ionicons name="sparkles" size={18} color={C.ink} /></View>
+              <View style={{ flex: 1 }}>
+                <Text style={s.askTitle}>Ask VitaGuard</Text>
+                <Text style={s.askSub}>Questions about your readings, the heat or your alerts</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={20} color={C.sub} />
             </Pressable>
             {mode === 'demo' && (
               <View style={s.demoGrid}>
@@ -545,7 +572,7 @@ function Main({ worker, onSignOut }: { worker: Worker; onSignOut: () => void }) 
             </View>
             <View style={s.guideCard}>
               <Text style={s.guideTitle}>False alarms</Text>
-              <Text style={s.guideText}>If an alert goes off by mistake, press the button on your vest or tap "I'm OK — false alarm" on the alert screen.</Text>
+              <Text style={s.guideText}>If an alert goes off by mistake, press the button on your vest or tap "I'm OK, false alarm" on the alert screen.</Text>
             </View>
           </>
         )}
@@ -588,6 +615,13 @@ function Main({ worker, onSignOut }: { worker: Worker; onSignOut: () => void }) 
       </View>
       <View style={s.stripe} />
 
+      <Layer visible={askOpen} onRequestClose={() => setAskOpen(false)}>
+        <AskScreen
+          ctx={{ worker, reading: r, connected, mode, log, zoneName: near && near.d <= 0 ? near.zone.name : undefined, locationOn: locStatus === 'on' }}
+          onClose={() => setAskOpen(false)}
+          onSOS={() => { setAskOpen(false); raise('SOS', 'phone'); }}
+        />
+      </Layer>
       <Layer visible={confirmOut} onRequestClose={() => setConfirmOut(false)}>
         <View style={s.modalBg}>
           <View style={s.confirm}>
@@ -648,7 +682,12 @@ function Main({ worker, onSignOut }: { worker: Worker; onSignOut: () => void }) 
                     markCancelled(popup.docId);
                   }}
                 >
-                  <Text style={s.okText}>I'm OK — false alarm</Text>
+                  <Text style={s.okText}>I'm OK, false alarm</Text>
+                </Pressable>
+              )}
+              {(popup.status === 'active' || popup.status === 'acknowledged') && vestRefOf(popup.docId) !== undefined && status === 'connected' && mode === 'vest' && (
+                <Pressable style={[s.ghostBtn, { borderColor: '#fff', backgroundColor: 'transparent', marginTop: 10, alignSelf: 'stretch' }]} onPress={() => silenceVest(popup.docId, true)}>
+                  <Text style={[s.ghostText, { color: '#fff' }]}>Silence vest alarm (keep alert)</Text>
                 </Pressable>
               )}
               <Pressable onPress={() => setPopupId(null)}>
@@ -692,7 +731,7 @@ function Card({ label, value, unit, status, detail }: {
         {t && <View style={[s.cardDot, { backgroundColor: t.ink }]} />}
       </View>
       <Text style={s.cardValue}>
-        {value ?? '—'}
+        {value ?? '--'}
         {!!unit && <Text style={s.cardUnit}> {unit}</Text>}
       </Text>
       {open && t && status && <Text style={[s.cardFlag, { color: t.ink }]}>{t.icon} {status.note}</Text>}
@@ -708,6 +747,10 @@ function Card({ label, value, unit, status, detail }: {
 }
 
 const s = StyleSheet.create({
+  askBtn: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: '#fff', borderWidth: 1, borderColor: '#e7e6e1', borderRadius: 16, padding: 14, marginTop: 12 },
+  askIcon: { width: 38, height: 38, borderRadius: 11, backgroundColor: '#E4F23A', alignItems: 'center', justifyContent: 'center' },
+  askTitle: { fontSize: 16, fontWeight: '800', color: C.ink },
+  askSub: { fontSize: 12, color: C.sub, marginTop: 1 },
   screen: { flex: 1, backgroundColor: C.bg },
   body: { paddingHorizontal: 18, paddingTop: 16, paddingBottom: 40 },
   loginWrap: { flexGrow: 1, justifyContent: 'center', padding: 24, paddingTop: 60 },

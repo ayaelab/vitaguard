@@ -1,10 +1,11 @@
 import { deleteApp, initializeApp } from 'firebase/app';
 import { createUserWithEmailAndPassword, getAuth, signOut } from 'firebase/auth';
 import {
-  addDoc, collection, deleteDoc, doc, getDoc, getFirestore, limit, onSnapshot, orderBy, query, setDoc, updateDoc,
+  addDoc, collection, deleteDoc, doc, getDoc, getDocs, getFirestore, limit, onSnapshot, orderBy, query, setDoc, updateDoc, where,
 } from 'firebase/firestore';
-import { firebaseConfig } from './config';
-import type { AlertDoc, HistoryPoint, Source, WorkerDoc, Zone } from './types';
+import { getAI, getGenerativeModel, GoogleAIBackend } from 'firebase/ai';
+import { AI_MODEL, firebaseConfig } from './config';
+import type { AlertDoc, HistoryPoint, SavedSummary, Source, WorkerDoc, Zone } from './types';
 
 const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
@@ -19,6 +20,12 @@ export async function isSupervisor(uid: string) {
   } catch {
     return false;
   }
+}
+
+async function askGemini(prompt: string) {
+  const model = getGenerativeModel(getAI(app, { backend: new GoogleAIBackend() }), { model: AI_MODEL });
+  const r = await model.generateContent(prompt);
+  return r.response.text();
 }
 
 export const firebaseSource: Source = {
@@ -46,6 +53,25 @@ export const firebaseSource: Source = {
     await addDoc(collection(db, 'zones'), { ...z, createdBy: by, createdAt: Date.now() });
   },
   deleteZone: (id) => deleteDoc(doc(db, 'zones', id)),
+  reportData: async (from, ids) => {
+    const a = await getDocs(query(collection(db, 'alerts'), where('ts', '>=', from), orderBy('ts', 'desc')));
+    const online: Record<string, number[]> = {};
+    await Promise.all(ids.map(async (id) => {
+      const r = await getDocs(query(collection(db, 'workers', id, 'readings'), where('ts', '>=', from), orderBy('ts')));
+      online[id] = r.docs.map((d) => d.data().ts as number);
+    }));
+    return { alerts: a.docs.map((d) => ({ id: d.id, ...d.data() }) as AlertDoc), online };
+  },
+  getSummary: async (key) => {
+    const s = await getDoc(doc(db, 'reports', key));
+    return s.exists() ? (s.data() as SavedSummary) : null;
+  },
+  saveSummary: async (key, sum) => {
+    await setDoc(doc(db, 'reports', key), sum);
+  },
+  aiSummary: (prompt) => askGemini(prompt),
+  aiChat: (prompt) => askGemini(prompt),
+  aiAbout: (prompt) => askGemini(prompt),
   addWorker: async (id, name, pin) => {
     const temp = initializeApp(firebaseConfig, `create-${Date.now()}`);
     try {

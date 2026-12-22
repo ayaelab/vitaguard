@@ -1,7 +1,12 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useReveal, useSmoothScroll } from './motion';
+import { LIMITS } from './config';
 import { ago, STATUS_META, workerStatus } from './status';
 import { ALERT_LABEL, CRITICAL_ACTION, isOpen, SUPERVISOR_ACTION, type AlertDoc, type HistoryPoint, type Source, type WorkerDoc, type Zone } from './types';
 import WorkerDetail from './WorkerDetail';
+import Reports from './Reports';
+import ChatWidget, { Sparkle } from './ChatWidget';
+import SiteFooter from './SiteFooter';
 import SiteMap from './SiteMap';
 import RealMap, { useTilesAvailable } from './RealMap';
 import { distanceM, mapsLink, parseCoords } from './geo';
@@ -13,6 +18,11 @@ export default function Dashboard({ source, supervisor, onSignOut }: { source: S
   const [workers, setWorkers] = useState<WorkerDoc[]>([]);
   const [alerts, setAlerts] = useState<AlertDoc[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
+  const [openAlert, setOpenAlert] = useState<string | null>(null);
+  const [view, setView] = useState<'overview' | 'reports'>('overview');
+  const [chatOpen, setChatOpen] = useState(false);
+  const [menu, setMenu] = useState(false);
+  const [acct, setAcct] = useState(false);
   const [history, setHistory] = useState<HistoryPoint[]>([]);
   const [now, setNow] = useState(Date.now());
   const [adding, setAdding] = useState(false);
@@ -52,26 +62,72 @@ export default function Dashboard({ source, supervisor, onSignOut }: { source: S
   const feed = [...alerts].sort((x, y) => rank(x) - rank(y) || y.ts - x.ts);
   const online = rows.filter((r) => r.st !== 'offline').length;
   const sel = rows.find((r) => r.w.id === selected);
+  const openA = alerts.find((a) => a.id === openAlert);
   const zoneOf = (w: WorkerDoc) => (w.loc ? zones.find((z) => distanceM(w.loc!, z) <= z.radius) : undefined);
+
+  const root = useRef<HTMLDivElement>(null);
+  useSmoothScroll();
+  useReveal(root, [view]);
 
   const greet = new Date(now).getHours() < 12 ? 'Good morning' : new Date(now).getHours() < 18 ? 'Good afternoon' : 'Good evening';
 
   return (
-    <div className="dash">
+    <div className="dash" ref={root}>
       <nav className="topnav">
         <div className="wrap topnav-in">
-          <div className="brand"><img className="brand-mark" src={logoMark} alt="" /><span className="brand-word">VITAGUARD</span><span className="brand-sub">Site dashboard</span></div>
+          <div className="brand-row">
+            <div className="brand"><img className="brand-mark" src={logoMark} alt="" /><span className="brand-word">VITAGUARD</span></div>
+            <div className="sup-menu">
+              <button className={`sup-trigger${menu ? ' open' : ''}`} onClick={() => setMenu((m) => !m)} aria-expanded={menu}>
+                {view === 'overview' ? 'Site overview' : 'Reports'}
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden><path d="M6 9l6 6 6-6" /></svg>
+              </button>
+              {menu && (
+                <>
+                  <div className="sup-scrim" onClick={() => setMenu(false)} />
+                  <div className="sup-drop" role="menu">
+                    <div className="sup-side">
+                      <b>Supervisor</b>
+                      <p>Everything happening on your site, in one place.</p>
+                      <button className="sup-cta" onClick={() => { setMenu(false); setChatOpen(true); }}>Ask VitaGuard <span aria-hidden>→</span></button>
+                    </div>
+                    <div className="sup-links">
+                      {([['overview', 'Site overview', 'Live workers, alerts and the site map'], ['reports', 'Reports', 'Falls, trends and hours worked']] as const).map(([k, t, d]) => (
+                        <button key={k} role="menuitem" className={view === k ? 'on' : ''} onClick={() => { setView(k); setMenu(false); scrollTo(0, 0); }}>
+                          <b>{t}</b><span>{d}</span>
+                        </button>
+                      ))}
+                      <button role="menuitem" onClick={() => { setMenu(false); setChatOpen(true); }}>
+                        <b><Sparkle size={14} /> Ask VitaGuard</b><span>Chat about your site’s data</span>
+                      </button>
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
           <div className="nav-links">
             {source.demo && <span className="badge">Demo data</span>}
-            <span className="who"><span className="avatar">{supervisor.charAt(0)}</span>{supervisor}<span className="muted">Supervisor</span></span>
-            <button className="btn-outline" onClick={onSignOut}>Sign out</button>
+            <div className="acct">
+              <button className={`avatar acct-btn${acct ? ' open' : ''}`} onClick={() => setAcct((a) => !a)} aria-label="Account" aria-expanded={acct}>{supervisor.charAt(0)}</button>
+              {acct && (
+                <>
+                  <div className="sup-scrim" onClick={() => setAcct(false)} />
+                  <div className="acct-drop" role="menu">
+                    <div className="acct-who"><span className="avatar">{supervisor.charAt(0)}</span><div><b>{supervisor}</b><span>Supervisor{source.demo ? ' · demo data' : ''}</span></div></div>
+                    <button role="menuitem" className="acct-out" onClick={onSignOut}>Sign out</button>
+                  </div>
+                </>
+              )}
+            </div>
           </div>
         </div>
       </nav>
 
+      {view === 'overview' && (
       <section className="hero-band grid-bg dash-hero">
         <div className="wrap hero">
-          <div className="hero-text">
+          <div className="hero-text" data-reveal>
             <div className="crumbs"><span>Dashboard</span> / <span className="cur">Site overview</span></div>
             <h1>{greet}, {supervisor}.</h1>
             <p className="lead">
@@ -81,16 +137,18 @@ export default function Dashboard({ source, supervisor, onSignOut }: { source: S
           <AlertsCard alerts={alerts} now={now} />
         </div>
       </section>
+      )}
 
       <div className="wrap page">
-      <section className="stats">
+      {view === 'reports' ? <Reports source={source} workers={workers} supervisor={supervisor} /> : (<>
+      <section className="stats" data-reveal>
         <Stat label="Open alerts" value={active} tone={active ? 'alert' : undefined} />
         <Stat label="Workers online" value={`${online} / ${workers.length}`} />
         <Stat label="Avg heat index" value={avg(rows.filter((r) => r.st !== 'offline').map((r) => r.w.latest?.hi))} unit="°C" />
-        <Stat label="Harvested now (avg)" value={avg(rows.filter((r) => r.st !== 'offline').map((r) => (r.w.latest?.teg ?? 0) + (r.w.latest?.sol ?? 0)), 2)} unit="mW / vest" />
+        <Stat label="Solar now (avg per vest)" value={avg(rows.filter((r) => r.st !== 'offline').map((r) => r.w.latest?.sol), 2)} unit="mW" />
       </section>
 
-      <section className="panel map-panel">
+      <section className="panel map-panel" data-reveal>
         <div className="panel-head">
           <h2>Site map <span className="count">{zones.length} danger zone{zones.length === 1 ? '' : 's'}</span></h2>
           <div className="map-actions">
@@ -126,7 +184,7 @@ export default function Dashboard({ source, supervisor, onSignOut }: { source: S
       </section>
 
       <div className="layout">
-        <section className="panel">
+        <section className="panel" data-reveal>
           <div className="panel-head">
             <h2>Workers <span className="count">{workers.length}</span></h2>
             <button className="btn-add" onClick={() => setAdding(true)}>+ Add worker</button>
@@ -136,79 +194,68 @@ export default function Dashboard({ source, supervisor, onSignOut }: { source: S
               const m = STATUS_META[st];
               const r = w.latest;
               return (
-                <button key={w.id} className={`worker w-${st}`} onClick={() => setSelected(w.id)} aria-label={`Show graphs for ${w.name}`}>
+                <button key={w.id} className={`worker w-${st}`} onClick={() => setSelected(w.id)} title="Show graphs" aria-label={`Show graphs for ${w.name}`}>
                   <div className="worker-top">
-                    <span className={`status ${m.cls}`}><span aria-hidden>{m.icon}</span> {m.label}</span>
-                    <span className="muted small">{w.lastSeen ? ago(w.lastSeen, now) : 'never'}</span>
-                  </div>
-                  <div className="worker-id">
                     <span className="winit" aria-hidden>{initials(w.name)}</span>
-                    <div>
+                    <div className="wname-col">
                       <div className="wname">{w.name}</div>
-                      <div className="muted small">Worker {w.id}</div>
+                      <div className="wid">{w.id} · {w.lastSeen ? ago(w.lastSeen, now) : 'never'}</div>
                     </div>
+                    <span className={`wpill p-${st}`}><i />{m.label}</span>
                   </div>
-                  <div className="vitals">
-                    <Vital k="HR" v={r?.hr} u="bpm" />
-                    <Vital k="SpO₂" v={r?.spo2} u="%" />
-                    <Vital k="Heat idx" v={r?.hi} u="°C" />
-                    <Vital k="Battery" v={r?.bat} u="%" />
-                  </div>
+                  {st === 'offline' ? (
+                    <p className="woff">No readings in the last minute.</p>
+                  ) : (
+                    <div className="vitals">
+                      <Vital k="Heart rate" v={r?.hr} u="bpm" lv={lvHr(r?.hr)} />
+                      <Vital k="Blood oxygen" v={r?.spo2} u="%" lv={lvSpo2(r?.spo2)} />
+                      <Vital k="Feels like" v={r?.hi === undefined ? undefined : Math.round(r.hi)} u="°C" lv={lvHeat(r?.hi)} />
+                      <Vital k="Battery" v={r?.bat} u="%" lv={lvBat(r?.bat)} />
+                    </div>
+                  )}
                   {zoneOf(w) && <div className="in-zone">⚠ Inside {zoneOf(w)!.name}</div>}
-                  <div className="wmore">View graphs <span aria-hidden>→</span></div>
                 </button>
               );
             })}
-            {!workers.length && <p className="muted">No workers yet — open the app on a phone to register one.</p>}
+            {!workers.length && <p className="muted">No workers yet. Open the app on a phone to register one.</p>}
           </div>
         </section>
 
-        <section className="panel">
+        <section className="panel feed-panel" data-reveal style={{ '--d': '120ms' } as React.CSSProperties}>
           <h2>Alert feed</h2>
           <ul className="feed">
             {feed.map((a) => (
               <li key={a.id} className={`alert-item a-${a.status} ${a.escalated && isOpen(a) ? 'a-critical' : ''}`}>
-                <div className="alert-main">
-                  <div className="atype">
-                    {isOpen(a) && <span className="st-alert" aria-hidden>▲ </span>}
-                    {a.escalated ? (a.escalation ?? 'Fall · no movement') : a.type === 'ZONE' && a.zoneName ? `Entered danger zone: ${a.zoneName}` : ALERT_LABEL[a.type] ?? a.type}
+                <button className="alert-open" onClick={() => setOpenAlert(a.id)} title="Show details">
+                  <span className="atype">{isOpen(a) && <span className="st-alert" aria-hidden>▲ </span>}{alertTitle(a)}</span>
+                  <span className="ameta">
+                    {a.workerName} · {new Date(a.ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                     {a.escalated && isOpen(a) && <span className="crit-tag">Critical</span>}
-                    {a.status === 'acknowledged' && <span className="ack-tag">Acknowledged</span>}
-                  </div>
-                  <div className="muted small">
-                    <button className="link" onClick={() => setSelected(a.workerId)}>{a.workerName}</button>
-                    {' · '}{new Date(a.ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                    {' · '}{a.source}
-                  </div>
-                  {isOpen(a) && (
-                    <div className="action">{a.escalated ? CRITICAL_ACTION : SUPERVISOR_ACTION[a.type]}</div>
-                  )}
-                  {a.location && (
-                    <a className="maplink" href={mapsLink(a.location)} target="_blank" rel="noreferrer">
-                      📍 View location <span className="muted">(±{a.location.acc} m)</span>
-                    </a>
-                  )}
-                  {a.status === 'acknowledged' && <div className="small tag">Seen by {a.ackBy} · {a.ackAt ? ago(a.ackAt, now) : ''} · worker notified</div>}
-                  {a.status === 'cancelled' && <div className="small tag">False alarm — cancelled by worker</div>}
-                  {a.status === 'resolved' && (
-                    <div className="small tag">
-                      {a.resolvedBy === 'auto' && a.type === 'ZONE' ? '✓ Worker left the zone' : a.resolvedBy === 'auto' ? '✓ Readings back to normal — worker cleared to return' : `Resolved${a.resolvedBy ? ` by ${a.resolvedBy}` : ' by supervisor'}`}
-                    </div>
-                  )}
-                </div>
-                {isOpen(a) && (
-                  <div className="alert-btns">
-                    {a.status === 'active' && <button onClick={() => source.acknowledge(a.id, supervisor)}>Acknowledge</button>}
-                    <button className={a.status === 'active' ? 'ghost' : ''} onClick={() => source.resolve(a.id, supervisor)}>Resolve</button>
-                  </div>
-                )}
+                    {a.status === 'acknowledged' && <span className="ack-tag">Seen</span>}
+                    {!isOpen(a) && <span className="done-tag">{a.status === 'cancelled' ? 'False alarm' : 'Resolved'}</span>}
+                  </span>
+                </button>
+                {isOpen(a) && <AlertAction a={a} source={source} supervisor={supervisor} />}
               </li>
             ))}
             {!alerts.length && <p className="muted">No alerts.</p>}
           </ul>
         </section>
       </div>
+      </>)}
 
+      <ChatWidget
+        open={chatOpen} onOpen={() => setChatOpen(true)} onClose={() => setChatOpen(false)}
+        source={source} supervisor={supervisor} alerts={alerts}
+        live={rows.map(({ w, st }) => ({ w, st, zone: zoneOf(w)?.name }))}
+      />
+      {openA && (
+        <AlertDetail
+          a={openA} now={now} source={source} supervisor={supervisor}
+          onWorker={() => { setOpenAlert(null); setSelected(openA.workerId); }}
+          onClose={() => setOpenAlert(null)}
+        />
+      )}
       {addingZone && <AddZone source={source} supervisor={supervisor} workers={workers} onClose={() => setAddingZone(false)} />}
       {adding && <AddWorker source={source} existing={workers.map((w) => w.id)} onClose={() => setAdding(false)} />}
       {sel && (
@@ -220,6 +267,59 @@ export default function Dashboard({ source, supervisor, onSignOut }: { source: S
           onClose={() => setSelected(null)}
         />
       )}
+      </div>
+      <SiteFooter
+        mode="supervisor" onAsk={() => setChatOpen(true)} onSignOut={onSignOut}
+        onOverview={() => { setView('overview'); scrollTo(0, 0); }}
+        onReports={() => { setView('reports'); scrollTo(0, 0); }}
+      />
+    </div>
+  );
+}
+
+const alertTitle = (a: AlertDoc) =>
+  a.escalated ? (a.escalation ?? 'No movement after fall') : a.type === 'ZONE' && a.zoneName ? `Danger zone: ${a.zoneName}` : ALERT_LABEL[a.type] ?? a.type;
+
+// One button: Acknowledge first, then Resolve
+function AlertAction({ a, source, supervisor, big }: { a: AlertDoc; source: Source; supervisor: string; big?: boolean }) {
+  const ack = a.status === 'active';
+  return (
+    <button
+      className={`abtn ${ack ? 'abtn-ack' : 'abtn-res'}${big ? ' big-btn' : ''}`}
+      onClick={() => (ack ? source.acknowledge(a.id, supervisor) : source.resolve(a.id, supervisor))}
+    >
+      {ack ? 'Acknowledge' : 'Resolve'}
+    </button>
+  );
+}
+
+function AlertDetail({ a, now, source, supervisor, onWorker, onClose }: {
+  a: AlertDoc; now: number; source: Source; supervisor: string; onWorker: () => void; onClose: () => void;
+}) {
+  const time = new Date(a.ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return (
+    <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className={`login alert-detail${a.escalated && isOpen(a) ? ' crit' : ''}`}>
+        <div className="login-head">
+          <h2 style={{ margin: 0 }}>{alertTitle(a)}</h2>
+          <button type="button" className="x" aria-label="Close" onClick={onClose}>×</button>
+        </div>
+        <p className="muted small">
+          <button className="link" onClick={onWorker}>{a.workerName}</button> · {time} · from the {a.source === 'vest' ? 'vest' : 'phone'}
+        </p>
+        {isOpen(a) && <div className="action">{a.escalated ? CRITICAL_ACTION : SUPERVISOR_ACTION[a.type]}</div>}
+        {a.location && (
+          <a className="maplink" href={mapsLink(a.location)} target="_blank" rel="noreferrer">
+            📍 View location <span className="muted">(±{a.location.acc} m)</span>
+          </a>
+        )}
+        <p className="small tag">
+          {a.status === 'active' && 'Waiting for a response.'}
+          {a.status === 'acknowledged' && `Seen by ${a.ackBy}${a.ackAt ? ` ${ago(a.ackAt, now)}` : ''}. The worker has been told help is coming.`}
+          {a.status === 'cancelled' && 'False alarm, cancelled by the worker.'}
+          {a.status === 'resolved' && (a.resolvedBy === 'auto' && a.type === 'ZONE' ? '✓ The worker left the zone.' : a.resolvedBy === 'auto' ? '✓ Readings back to normal, worker cleared to return.' : `Resolved by ${a.resolvedBy ?? 'supervisor'}.`)}
+        </p>
+        {isOpen(a) && <AlertAction a={a} source={source} supervisor={supervisor} big />}
       </div>
     </div>
   );
@@ -419,7 +519,7 @@ export const initials = (n: string) => n.split(' ').map((p) => p[0]).slice(0, 2)
 
 function avg(xs: (number | undefined)[], dp = 1) {
   const v = xs.filter((x): x is number => typeof x === 'number');
-  return v.length ? +(v.reduce((a, b) => a + b, 0) / v.length).toFixed(dp) : '—';
+  return v.length ? +(v.reduce((a, b) => a + b, 0) / v.length).toFixed(dp) : '--';
 }
 
 function Stat({ label, value, unit, tone }: { label: string; value: string | number; unit?: string; tone?: 'alert' }) {
@@ -433,11 +533,18 @@ function Stat({ label, value, unit, tone }: { label: string; value: string | num
   );
 }
 
-function Vital({ k, v, u }: { k: string; v?: number; u: string }) {
+type Lv = 'ok' | 'warn' | 'bad' | 'none';
+const lvHr = (v?: number): Lv => (v === undefined || !v ? 'none' : v < LIMITS.hrLow || v > LIMITS.hrHigh ? 'bad' : v > LIMITS.hrRaised ? 'warn' : 'ok');
+const lvSpo2 = (v?: number): Lv => (v === undefined || !v ? 'none' : v < LIMITS.spo2Low ? 'bad' : v < LIMITS.spo2Caution ? 'warn' : 'ok');
+const lvHeat = (v?: number): Lv => (v === undefined ? 'none' : v >= LIMITS.heatIndexDanger ? 'bad' : v >= LIMITS.heatIndexCaution ? 'warn' : 'ok');
+const lvBat = (v?: number): Lv => (v === undefined ? 'none' : v < LIMITS.batteryCritical ? 'bad' : v < LIMITS.batteryLow ? 'warn' : 'ok');
+
+// Same green / yellow / red tiles as the worker app
+function Vital({ k, v, u, lv }: { k: string; v?: number; u: string; lv: Lv }) {
   return (
-    <div>
-      <div className="muted small">{k}</div>
-      <div className="vv">{v ?? '—'}<span className="unit"> {u}</span></div>
+    <div className={`vtile v-${lv}`}>
+      <div className="vk"><i />{k}</div>
+      <div className="vv">{v ? v : '--'}<span className="unit"> {u}</span></div>
     </div>
   );
 }

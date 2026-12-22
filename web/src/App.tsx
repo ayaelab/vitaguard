@@ -4,6 +4,8 @@ import { firebaseConfig } from './config';
 import { createDemoSource } from './demoSource';
 import Dashboard from './Dashboard';
 import Landing from './Landing';
+import ChatWidget from './ChatWidget';
+import loginBg from './assets/login-bg.jpg';
 import logoFull from './assets/logo-full.png';
 import type { Source } from './types';
 
@@ -31,7 +33,7 @@ function DemoApp() {
     if (email.trim().toLowerCase() !== DEMO_USER.email || pw !== DEMO_USER.password) throw new Error();
     setName(DEMO_USER.name);
   };
-  if (!name) return <Public signIn={signIn} hint={DEMO_USER} />;
+  if (!name) return <Public signIn={signIn} hint={DEMO_USER} source={source} />;
   return <Dashboard source={source} supervisor={name} onSignOut={() => setName(null)} />;
 }
 
@@ -53,15 +55,15 @@ function FirebaseApp() {
     return () => unsub();
   }, []);
 
-  if (!fb || user === undefined) return <div className="center muted">Loading…</div>;
+  if (!fb || user === undefined) return <Boot />;
   if (!user) {
     const signIn: SignIn = async (email, pw) => {
       const { signInWithEmailAndPassword } = await import('firebase/auth');
       await signInWithEmailAndPassword(fb.auth, email, pw);
     };
-    return <Public signIn={signIn} />;
+    return <Public signIn={signIn} source={fb.source} />;
   }
-  if (allowed === undefined) return <div className="center muted">Checking your account…</div>;
+  if (allowed === undefined) return <Boot label="Checking your account…" />;
   if (!allowed)
     return (
       <div className="center">
@@ -81,11 +83,13 @@ function FirebaseApp() {
   );
 }
 
-function Public({ signIn, hint }: { signIn: SignIn; hint?: { email: string; password: string } }) {
+function Public({ signIn, hint, source }: { signIn: SignIn; hint?: { email: string; password: string }; source: Source }) {
   const [open, setOpen] = useState(false);
+  const [chat, setChat] = useState(false);
   return (
     <>
-      <Landing onSignIn={() => setOpen(true)} />
+      <Landing onSignIn={() => setOpen(true)} onAsk={() => setChat(true)} />
+      <ChatWidget mode="public" open={chat} onOpen={() => setChat(true)} onClose={() => setChat(false)} source={source} onSignIn={() => setOpen(true)} />
       {open && <Login signIn={signIn} hint={hint} onClose={() => setOpen(false)} />}
     </>
   );
@@ -117,26 +121,49 @@ function Login({ signIn, hint, onClose }: { signIn: SignIn; hint?: { email: stri
 
   return (
     <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <form className="login" onSubmit={submit}>
-        <div className="login-head">
-          <img className="login-logo" src={logoFull} alt="VitaGuard" />
-          <button type="button" className="x" aria-label="Close" onClick={onClose}>×</button>
-        </div>
-        <p className="muted">Supervisor sign-in</p>
-        <input type="email" placeholder="Email" autoFocus value={email} onChange={(e) => setEmail(e.target.value)} required />
-        <input type="password" placeholder="Password" value={pw} onChange={(e) => setPw(e.target.value)} required />
-        {err && <p className="err">{err}</p>}
-        <button disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
-        {hint && (
-          <div className="hint">
-            <div><strong>Demo account</strong> — Amro (supervisor)</div>
-            <div>{hint.email} · {hint.password}</div>
-            <button type="button" className="ghost small-btn" onClick={() => { setEmail(hint.email); setPw(hint.password); }}>
-              Fill in demo login
-            </button>
+      <div className="signin" role="dialog" aria-label="Supervisor sign-in">
+        <button type="button" className="signin-x" aria-label="Close" onClick={onClose}>×</button>
+        <div className="signin-art" style={{ backgroundImage: `url(${loginBg})` }}>
+          <div className="signin-brand">
+            <img src={logoFull} alt="VitaGuard" />
+            <p>Smart safety vests for high-risk work sites.</p>
           </div>
-        )}
-      </form>
+          <ul className="signin-points">
+            <li><i />Live worker status and alerts</li>
+            <li><i />Falls, heat stress and air quality</li>
+            <li><i />Reports and Ask VitaGuard</li>
+          </ul>
+        </div>
+        <form className="signin-form" onSubmit={submit}>
+          <h2>Welcome back</h2>
+          <p className="muted small">Sign in to the supervisor dashboard.</p>
+          <label className="field"><span>Email</span><input type="email" placeholder="you@company.com" autoFocus value={email} onChange={(e) => setEmail(e.target.value)} required /></label>
+          <label className="field"><span>Password</span><input type="password" placeholder="Password" value={pw} onChange={(e) => setPw(e.target.value)} required /></label>
+          {err && <p className="err">{err}</p>}
+          <button disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
+          {hint && (
+            <div className="hint">
+              <div><strong>Demo account</strong>: Amro (supervisor)</div>
+              <div>{hint.email} · {hint.password}</div>
+              <button type="button" className="ghost small-btn" onClick={() => { setEmail(hint.email); setPw(hint.password); }}>
+                Fill in demo login
+              </button>
+            </div>
+          )}
+          <p className="small muted signin-note">Workers sign in on the VitaGuard phone app.</p>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+// Loading screen: logo and a moving line (same look as the one in index.html)
+function Boot({ label }: { label?: string }) {
+  return (
+    <div className="boot" role="status" aria-label={label ?? 'Loading'}>
+      <img src="./boot-logo.png" alt="VitaGuard" width="180" />
+      <div className="boot-bar"><i /></div>
+      {label && <p>{label}</p>}
     </div>
   );
 }

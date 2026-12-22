@@ -2,7 +2,10 @@ import type { BleManager, Device, Subscription } from 'react-native-ble-plx';
 import { PermissionsAndroid, Platform } from 'react-native';
 import { Buffer } from 'buffer';
 import { ALERTS_UUID, DEVICE_PREFIX, READINGS_UUID, SERVICE_UUID } from './config';
-import { Link, LinkEvents } from './types';
+import { Link, LinkEvents, VestCommand } from './types';
+
+// Phone -> vest commands (start/stop the buzzer). Kept here so config.ts doesn't need changing.
+export const COMMAND_UUID = '7a1e0004-3c4d-4b5e-9f60-a1b2c3d4e5f6';
 
 let mgr: BleManager | null = null;
 // Created lazily so the app still opens in Expo Go / web (no BLE there)
@@ -59,6 +62,15 @@ export class VestLink implements Link {
         this.scan();
       } else if (s === 'PoweredOff') this.on.error('Turn Bluetooth on');
     }, true);
+  }
+
+  // Older firmware without the command characteristic just ignores this
+  async send(cmd: VestCommand) {
+    if (!this.device) return;
+    const b64 = Buffer.from(JSON.stringify(cmd), 'utf8').toString('base64');
+    try {
+      await this.device.writeCharacteristicWithResponseForService(SERVICE_UUID, COMMAND_UUID, b64);
+    } catch {}
   }
 
   stop() {

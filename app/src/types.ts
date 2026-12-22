@@ -19,6 +19,10 @@ export type Zone = { id: string; name: string; lat: number; lng: number; radius:
 
 export type VestAlert = { id: number; type: AlertType; t?: number; ref?: number };
 
+// BUZZ: sound the vest alarm (e.g. SOS pressed in the app). STOP: silence it.
+// ref links the vest alarm to an alert, so the vest's cancel button cancels the right one.
+export type VestCommand = { cmd: 'BUZZ' | 'STOP'; type?: AlertType; ref?: number; keep?: boolean };
+
 export type Worker = { id: string; name: string };
 
 export type AlertStatus = 'active' | 'acknowledged' | 'cancelled' | 'resolved';
@@ -49,6 +53,7 @@ export type LinkEvents = {
 export interface Link {
   start(): void;
   stop(): void;
+  send?(cmd: VestCommand): void;
 }
 
 export const ALERT_LABEL: Record<AlertType, string> = {

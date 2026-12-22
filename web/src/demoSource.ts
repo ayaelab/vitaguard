@@ -1,4 +1,6 @@
-import type { AlertDoc, AlertType, Fix, HistoryPoint, Reading, Source, WorkerDoc, Zone } from './types';
+import { demoAnswer } from './demoChat';
+import { demoAbout } from './aboutBot';
+import type { AlertDoc, AlertType, Fix, HistoryPoint, Reading, SavedSummary, Source, WorkerDoc, Zone } from './types';
 
 // Demo site: Kuwait City, with two danger zones (same as the app's demo)
 const SITE = { lat: 29.3759, lng: 47.9774 };
@@ -51,9 +53,75 @@ function reading(b: (typeof people)[number]['base'], bat: number, ts: number, i:
     hi: r1(air + 3 + (hum - 30) * 0.15 + noise(0.2)),
     gas: Math.round(wave(52000, 3500, ts, i + 5, 500)),
     bat: Math.round(bat),
-    teg: r2(Math.max(0, wave(0.1, 0.03, ts, i + 6, 0.005))),
     sol: r2(Math.max(0, wave(2.4, 0.6, ts, i + 7, 0.08))),
   };
+}
+
+// Repeatable random numbers so the demo report looks the same each time
+function rng(seed: number) {
+  return () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// 30 days of shifts (Saturday to Thursday, about 7:00 to 15:30 with a lunch break) and past alerts
+function demoPast(now: number) {
+  const rand = rng(42);
+  const online: Record<string, number[]> = Object.fromEntries(people.map((p) => [p.id, []]));
+  const past: AlertDoc[] = [];
+  const day0 = new Date(now); day0.setHours(0, 0, 0, 0);
+  const TYPES: AlertType[] = ['HEAT', 'HEAT', 'HEAT', 'HEAT', 'HEAT', 'HR', 'HR', 'FALL', 'AIR', 'ZONE', 'SPO2', 'LOW_BAT', 'SOS'];
+  for (let d = 30; d >= 0; d--) {
+    const base = day0.getTime() - d * 86_400_000;
+    if (new Date(base).getDay() === 5) continue; // Friday off
+    people.forEach((p, i) => {
+      if (rand() < 0.08) return; // day off
+      const at = (h: number) => base + h * 3_600_000 + Math.round((rand() - 0.5) * 30) * 60_000;
+      const parts = [[at(7), at(11.5)], [at(12), at(15.5)]];
+      for (const [a, b] of parts) {
+        const end = d === 0 ? Math.min(b, i === 4 ? now - 6 * 60_000 : now) : b;
+        for (let t = a; t <= end; t += 60_000) online[p.id].push(t);
+      }
+      const n = Math.floor(rand() * (i === 2 ? 4.5 : 2.4)); // Omar works in the heat and gets more alerts
+      for (let k = 0; k < n; k++) {
+        const type = TYPES[Math.floor(rand() * TYPES.length)];
+        const hour = type === 'HEAT' ? 12 + rand() * 3.5 : 7 + rand() * 8.5;
+        const ts = base + hour * 3_600_000;
+        if (ts > now - 30 * 60_000) continue; // only alerts that have already happened
+        const fa = type === 'FALL' || type === 'SOS' ? rand() < 0.5 : rand() < 0.12;
+        const crit = type === 'FALL' && !fa && rand() < 0.4;
+        past.push({
+          id: `p${d}-${i}-${k}`, workerId: p.id, workerName: p.name, type, source: type === 'ZONE' ? 'phone' : 'vest', ts,
+          status: fa ? 'cancelled' : 'resolved', ...(fa ? { cancelledAt: ts + 20_000 } : { resolvedAt: ts + 600_000, resolvedBy: 'Amro' }),
+          ...(fa ? {} : { ackBy: 'Amro', ackAt: ts + (30 + rand() * 240) * 1000 }),
+          ...(crit ? { escalated: true, escalation: 'No movement after fall' } : {}),
+          ...(type === 'ZONE' ? { zoneName: 'Excavation pit' } : {}),
+        });
+      }
+    });
+  }
+  return { online, past };
+}
+
+// In demo mode the "AI" summary is written from the report numbers, so it always matches the page
+function demoSummary(prompt: string) {
+  const d = JSON.parse(prompt.slice(prompt.indexOf('{')));
+  if (!d.totalAlerts) return '- No alerts in this period.';
+  const types = Object.entries(d.alertsByType as Record<string, number>).sort((a, b) => b[1] - a[1]);
+  const hours = Object.entries(d.alertsByHourOfDay as Record<string, number>).sort((a, b) => b[1] - a[1]);
+  const ws = [...d.workers].sort((a: any, b: any) => b.alerts - a.alerts);
+  const top = ws[0];
+  const out = [
+    `${top.name} had the most alerts (${top.alerts})${top.heatAlerts ? `, including ${top.heatAlerts} for heat stress` : ''}. ${top.heatAlerts ? 'Consider moving their heavy tasks to the morning and adding shaded breaks.' : 'It is worth checking on their tasks and equipment.'}`,
+    `${types[0][0]} was the most common alert (${types[0][1]} of ${d.totalAlerts}).`,
+  ];
+  if (hours.length) out.push(`The single busiest hour was ${hours[0][0]} (${hours[0][1]} alerts). Plan water and rest breaks around this time.`);
+  if (d.falls) out.push(`There ${d.falls === 1 ? 'was 1 fall' : `were ${d.falls} falls`}${d.criticalAlerts ? `, and ${d.criticalAlerts} where the worker did not move afterwards` : ''}. ${d.falseAlarms} alerts in total were cancelled as false alarms, so the fall model may need more training data for bending and kneeling.`);
+  if (d.averageResponseMinutes !== null) out.push(`Alerts were acknowledged in ${d.averageResponseMinutes} minutes on average.`);
+  return out.map((l) => `- ${l}`).join('\n');
 }
 
 export function createDemoSource(): Source {
@@ -89,6 +157,8 @@ export function createDemoSource(): Source {
       })),
   ];
 
+  const { online: pastOnline, past } = demoPast(now);
+  const summaries = new Map<string, SavedSummary>();
   const wSubs = new Set<(w: WorkerDoc[]) => void>();
   const aSubs = new Set<(a: AlertDoc[]) => void>();
   const hSubs = new Map<(h: HistoryPoint[]) => void, string>();
@@ -180,6 +250,25 @@ export function createDemoSource(): Source {
     async acknowledge(id, by) {
       alerts = alerts.map((a) => (a.id === id ? { ...a, status: 'acknowledged', ackAt: Date.now(), ackBy: by } : a));
       emitA();
+    },
+    async reportData(from, ids) {
+      const online = Object.fromEntries(ids.map((id) => [id, (pastOnline[id] ?? []).filter((t) => t >= from)]));
+      const all = past.filter((a) => a.ts >= from);
+      return { alerts: all, online };
+    },
+    async getSummary(key) { return summaries.get(key) ?? null; },
+    async saveSummary(key, sum) { summaries.set(key, sum); },
+    async aiChat(_prompt, facts, question) {
+      await new Promise((r) => setTimeout(r, 900));
+      return demoAnswer(question, facts);
+    },
+    async aiAbout(_prompt, question) {
+      await new Promise((r) => setTimeout(r, 800));
+      return demoAbout(question);
+    },
+    async aiSummary(prompt) {
+      await new Promise((r) => setTimeout(r, 1200));
+      return demoSummary(prompt);
     },
   };
 }
