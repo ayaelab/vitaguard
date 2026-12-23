@@ -7,7 +7,7 @@ type Msg = { role: 'user' | 'assistant'; text: string; fact?: Fact; error?: bool
 
 const SUGGESTIONS = ['Is my heart rate OK?', 'What does Feels like mean?', 'What should I do in the heat?', 'Did my supervisor see my alert?'];
 
-export default function AskScreen({ ctx, onClose, onSOS }: { ctx: Context; onClose: () => void; onSOS: () => void }) {
+export default function AskScreen({ ctx, onClose, onSOS, embedded }: { ctx: Context; onClose: () => void; onSOS: () => void; embedded?: boolean }) {
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
@@ -47,15 +47,15 @@ export default function AskScreen({ ctx, onClose, onSOS }: { ctx: Context; onClo
   };
 
   return (
-    <KeyboardAvoidingView style={s.wrap} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <View style={s.head}>
+    <KeyboardAvoidingView style={[s.wrap, embedded && s.wrapEmbedded]} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={embedded ? 0 : 0}>
+      <View style={[s.head, embedded && { paddingTop: 12 }]}>
         <View style={s.headIcon}><Ionicons name="sparkles" size={18} color="#0b0b0b" /></View>
         <View style={{ flex: 1 }}>
           <Text style={s.headTitle}>Ask VitaGuard</Text>
           <Text style={s.headSub}>Answers from your vest readings</Text>
         </View>
         {msgs.length > 0 && <Pressable onPress={() => setMsgs([])} style={s.newBtn}><Text style={s.newText}>New chat</Text></Pressable>}
-        <Pressable onPress={onClose} hitSlop={12} accessibilityLabel="Close"><Ionicons name="close" size={26} color="#52514e" /></Pressable>
+        {!embedded && <Pressable onPress={onClose} hitSlop={12} accessibilityLabel="Close"><Ionicons name="close" size={26} color="#52514e" /></Pressable>}
       </View>
 
       <ScrollView ref={list} style={{ flex: 1 }} contentContainerStyle={s.list} keyboardShouldPersistTaps="handled">
@@ -99,13 +99,14 @@ export default function AskScreen({ ctx, onClose, onSOS }: { ctx: Context; onClo
           <Ionicons name="arrow-forward" size={20} color="#fff" />
         </Pressable>
       </View>
-      <Text style={s.foot}>{Math.max(0, left)} of {DAILY_LIMIT} questions left today · Not medical advice</Text>
+      <Text style={[s.foot, embedded && { paddingBottom: 8 }]}>{Math.max(0, left)} of {DAILY_LIMIT} questions left today · Not medical advice</Text>
     </KeyboardAvoidingView>
   );
 }
 
 const s = StyleSheet.create({
   wrap: { flex: 1, backgroundColor: '#fafaf8', borderTopWidth: 7, borderTopColor: '#E4F23A' },
+  wrapEmbedded: { borderTopWidth: 0 },
   head: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, paddingTop: 54, paddingBottom: 12, backgroundColor: '#fff', borderBottomWidth: 1, borderBottomColor: '#e7e6e1' },
   headIcon: { width: 34, height: 34, borderRadius: 10, backgroundColor: '#E4F23A', alignItems: 'center', justifyContent: 'center' },
   headTitle: { fontSize: 17, fontWeight: '800', color: '#0b0b0b' },

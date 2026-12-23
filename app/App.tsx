@@ -105,12 +105,12 @@ function Layer({ visible, children, onRequestClose }: { visible: boolean; childr
   return visible ? <View style={[StyleSheet.absoluteFill, { zIndex: 50 }]}>{children}</View> : null;
 }
 
-type Page = 'home' | 'alerts' | 'vest' | 'guide' | 'profile';
+type Page = 'home' | 'alerts' | 'vest' | 'ask' | 'profile';
 const PAGES: { key: Page; label: string; icon: keyof typeof Ionicons.glyphMap; iconOn: keyof typeof Ionicons.glyphMap }[] = [
   { key: 'home', label: 'Home', icon: 'home-outline', iconOn: 'home' },
   { key: 'alerts', label: 'Alerts', icon: 'notifications-outline', iconOn: 'notifications' },
   { key: 'vest', label: 'My vest', icon: 'shield-checkmark-outline', iconOn: 'shield-checkmark' },
-  { key: 'guide', label: 'Guide', icon: 'book-outline', iconOn: 'book' },
+  { key: 'ask', label: 'Ask', icon: 'sparkles-outline', iconOn: 'sparkles' },
   { key: 'profile', label: 'Profile', icon: 'person-circle-outline', iconOn: 'person-circle' },
 ];
 const initials = (n: string) => n.split(' ').map((p) => p[0]).slice(0, 2).join('').toUpperCase();
@@ -136,7 +136,7 @@ function Main({ worker, onSignOut }: { worker: Worker; onSignOut: () => void }) 
   const [updatedAt, setUpdatedAt] = useState<number>();
   const [log, setLog] = useState<LoggedAlert[]>([]);
   const [popupId, setPopupId] = useState<string | null>(null);
-  const [askOpen, setAskOpen] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
   const link = useRef<Link | null>(null);
   const vestDocs = useRef(new Map<number, string>());
   const phoneRef = useRef(0);
@@ -441,6 +441,14 @@ function Main({ worker, onSignOut }: { worker: Worker; onSignOut: () => void }) 
         </Pressable>
       </View>
 
+      {page === 'ask' ? (
+        <AskScreen
+          embedded
+          ctx={{ worker, reading: r, connected, mode, log, zoneName: near && near.d <= 0 ? near.zone.name : undefined, locationOn: locStatus === 'on' }}
+          onClose={() => go('home')}
+          onSOS={() => raise('SOS', 'phone')}
+        />
+      ) : (
       <ScrollView style={{ flex: 1 }} contentContainerStyle={s.body}>
         {page === 'home' && (
           <>
@@ -468,14 +476,6 @@ function Main({ worker, onSignOut }: { worker: Worker; onSignOut: () => void }) 
             <Pressable style={s.sos} onLongPress={() => raise('SOS', 'phone')} delayLongPress={1000}>
               <Text style={s.sosText}>SOS</Text>
               <Text style={s.sosSub}>Hold for 1 second</Text>
-            </Pressable>
-            <Pressable style={s.askBtn} onPress={() => setAskOpen(true)} accessibilityRole="button">
-              <View style={s.askIcon}><Ionicons name="sparkles" size={18} color={C.ink} /></View>
-              <View style={{ flex: 1 }}>
-                <Text style={s.askTitle}>Ask VitaGuard</Text>
-                <Text style={s.askSub}>Questions about your readings, the heat or your alerts</Text>
-              </View>
-              <Ionicons name="chevron-forward" size={20} color={C.sub} />
             </Pressable>
             {mode === 'demo' && (
               <View style={s.demoGrid}>
@@ -527,6 +527,14 @@ function Main({ worker, onSignOut }: { worker: Worker; onSignOut: () => void }) 
               Cloud: {cloudEnabled ? 'on' : 'off (add Firebase config)'}
               {updatedAt ? ` · last reading ${new Date(updatedAt).toLocaleTimeString()}` : ''}
             </Text>
+            <Pressable style={s.askBtn} onPress={() => setGuideOpen(true)} accessibilityRole="button">
+              <View style={s.askIcon}><Ionicons name="book" size={18} color={C.ink} /></View>
+              <View style={{ flex: 1 }}>
+                <Text style={s.askTitle}>Safety guide</Text>
+                <Text style={s.askSub}>What to do when VitaGuard alerts you</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={20} color={C.sub} />
+            </Pressable>
             <Text style={s.section}>Location</Text>
             <View style={s.guideCard}>
               <Text style={s.guideTitle}>{locLabel}</Text>
@@ -556,26 +564,6 @@ function Main({ worker, onSignOut }: { worker: Worker; onSignOut: () => void }) 
           </>
         )}
 
-        {page === 'guide' && (
-          <>
-            <Text style={s.pageTitle}>Safety guide</Text>
-            <Text style={s.sub}>What to do when VitaGuard alerts you.</Text>
-            {(Object.keys(ADVICE) as AlertType[]).map((t) => (
-              <View key={t} style={s.guideCard}>
-                <Text style={s.guideTitle}>{ALERT_LABEL[t]}</Text>
-                <Text style={s.guideText}>{ADVICE[t]}</Text>
-              </View>
-            ))}
-            <View style={[s.guideCard, { backgroundColor: '#F8FBD9', borderColor: '#dfe78f' }]}>
-              <Text style={s.guideTitle}>Working in the heat</Text>
-              <Text style={s.guideText}>Drink water every 15–20 minutes, even if you are not thirsty. Take breaks in the shade. Tell your supervisor if you feel dizzy, sick or confused.</Text>
-            </View>
-            <View style={s.guideCard}>
-              <Text style={s.guideTitle}>False alarms</Text>
-              <Text style={s.guideText}>If an alert goes off by mistake, press the button on your vest or tap "I'm OK, false alarm" on the alert screen.</Text>
-            </View>
-          </>
-        )}
 
         {page === 'profile' && (
           <>
@@ -596,6 +584,7 @@ function Main({ worker, onSignOut }: { worker: Worker; onSignOut: () => void }) 
           </>
         )}
       </ScrollView>
+      )}
 
       <View style={s.tabBar} accessibilityRole="tablist">
         {PAGES.map((p) => {
@@ -615,12 +604,30 @@ function Main({ worker, onSignOut }: { worker: Worker; onSignOut: () => void }) 
       </View>
       <View style={s.stripe} />
 
-      <Layer visible={askOpen} onRequestClose={() => setAskOpen(false)}>
-        <AskScreen
-          ctx={{ worker, reading: r, connected, mode, log, zoneName: near && near.d <= 0 ? near.zone.name : undefined, locationOn: locStatus === 'on' }}
-          onClose={() => setAskOpen(false)}
-          onSOS={() => { setAskOpen(false); raise('SOS', 'phone'); }}
-        />
+      <Layer visible={guideOpen} onRequestClose={() => setGuideOpen(false)}>
+        <View style={s.guideSheet}>
+          <View style={s.guideHead}>
+            <Text style={[s.pageTitle, { flex: 1, marginTop: 0 }]}>Safety guide</Text>
+            <Pressable onPress={() => setGuideOpen(false)} hitSlop={12} accessibilityLabel="Close"><Ionicons name="close" size={26} color={C.sub} /></Pressable>
+          </View>
+          <ScrollView contentContainerStyle={{ padding: 18, paddingBottom: 40 }}>
+            <Text style={s.sub}>What to do when VitaGuard alerts you.</Text>
+            {(Object.keys(ADVICE) as AlertType[]).map((t) => (
+              <View key={t} style={s.guideCard}>
+                <Text style={s.guideTitle}>{ALERT_LABEL[t]}</Text>
+                <Text style={s.guideText}>{ADVICE[t]}</Text>
+              </View>
+            ))}
+            <View style={[s.guideCard, { backgroundColor: '#F8FBD9', borderColor: '#dfe78f' }]}>
+              <Text style={s.guideTitle}>Working in the heat</Text>
+              <Text style={s.guideText}>Drink water every 15–20 minutes, even if you are not thirsty. Take breaks in the shade. Tell your supervisor if you feel dizzy, sick or confused.</Text>
+            </View>
+            <View style={s.guideCard}>
+              <Text style={s.guideTitle}>False alarms</Text>
+              <Text style={s.guideText}>If an alert goes off by mistake, press the button on your vest or tap "I'm OK, false alarm" on the alert screen.</Text>
+            </View>
+          </ScrollView>
+        </View>
       </Layer>
       <Layer visible={confirmOut} onRequestClose={() => setConfirmOut(false)}>
         <View style={s.modalBg}>
@@ -751,6 +758,8 @@ const s = StyleSheet.create({
   askIcon: { width: 38, height: 38, borderRadius: 11, backgroundColor: '#E4F23A', alignItems: 'center', justifyContent: 'center' },
   askTitle: { fontSize: 16, fontWeight: '800', color: C.ink },
   askSub: { fontSize: 12, color: C.sub, marginTop: 1 },
+  guideSheet: { flex: 1, backgroundColor: C.bg, borderTopWidth: 7, borderTopColor: '#E4F23A' },
+  guideHead: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 18, paddingTop: 54, paddingBottom: 10, backgroundColor: '#fff', borderBottomWidth: 1, borderBottomColor: '#e7e6e1' },
   screen: { flex: 1, backgroundColor: C.bg },
   body: { paddingHorizontal: 18, paddingTop: 16, paddingBottom: 40 },
   loginWrap: { flexGrow: 1, justifyContent: 'center', padding: 24, paddingTop: 60 },
